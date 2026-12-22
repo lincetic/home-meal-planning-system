@@ -171,8 +171,11 @@ La Web Demo ya no presenta todo en una sola vista principal.
 Ahora se organiza como una experiencia tipo app móvil con dos pestañas:
 - **Plan**
   - muestra la receta sugerida o aceptada del día
+  - permite elegir la fecha en un calendario y consultar los planes aceptados del mes visible
+  - identifica desayuno en verde, comida en azul y cena en naranja
   - permite aceptar una receta
   - permite elegir entre receta completa y media receta
+  - actualiza los indicadores tras aceptar un plan del mes visible
   - muestra alternativas o lista mínima de compra
 - **Inventory**
   - permite buscar ingredientes

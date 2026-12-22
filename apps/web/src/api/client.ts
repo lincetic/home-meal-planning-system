@@ -14,15 +14,17 @@ export function getAccessToken(): string | null {
     return localStorage.getItem(TOKEN_KEY);
 }
 
-async function refreshAccessToken(): Promise<string | null> {
+async function refreshAccessToken(signal?: AbortSignal | null): Promise<string | null> {
     const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
         method: "POST",
         credentials: "include",
+        signal,
     });
 
     if (!res.ok) return null;
 
     const data = await res.json();
+    signal?.throwIfAborted();
     setAccessToken(data.accessToken);
     return data.accessToken;
 }
@@ -53,17 +55,20 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
 
     const res = await doFetch();
     const text = await res.text();
+    init?.signal?.throwIfAborted();
     const data = text ? JSON.parse(text) : null;
 
     if (!res.ok) {
         if (res.status === 401) {
-            const newToken = await refreshAccessToken();
+            const newToken = await refreshAccessToken(init?.signal);
+            init?.signal?.throwIfAborted();
 
             if (newToken) {
                 headers["Authorization"] = `Bearer ${newToken}`;
 
                 const retry = await doFetch();
                 const textRetry = await retry.text();
+                init?.signal?.throwIfAborted();
                 const dataRetry = textRetry ? JSON.parse(textRetry) : null;
 
                 if (!retry.ok) throw new Error(dataRetry?.error ?? `HTTP ${retry.status}`);

@@ -369,6 +369,33 @@ Response will include:
 }
 ```
 
+# GET /plan/accepted (Protected)
+
+List accepted meal slots for an inclusive range within one calendar month.
+The response contains only dates and slots. Reading it does not generate a
+plan or consume inventory.
+
+```powershell
+$acceptedUrl = "http://127.0.0.1:3000/plan/accepted?householdId=$householdId&from=2028-02-01&to=2028-02-29"
+Invoke-RestMethod -Method Get -Uri $acceptedUrl -Headers @{ Authorization = "Bearer $token" }
+```
+
+HTTP 200 with accepted meals:
+
+```json
+{ "items": [{ "date": "2028-02-29", "slot": "COMIDA" }] }
+```
+
+HTTP 200 for a range without accepted meals:
+
+```json
+{ "items": [] }
+```
+
+- HTTP 400 with `error: "Invalid query"` and Zod validation details. For example, use the same request with `to=2028-03-01`.
+- HTTP 401 with `error: "Unauthorized"` when the request omits the bearer token or uses an invalid one.
+- HTTP 403 with `error: "Forbidden"` when a valid token is used with a household the caller does not belong to.
+
 # Authorization Behavior
 
 - Missing token → 401

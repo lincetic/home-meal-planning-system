@@ -1,5 +1,7 @@
 import { prisma } from "./prisma-client";
 import {
+    type AcceptedMeal,
+    type AcceptedMealsReader,
     PersistedSuggestion,
     SuggestionRepository,
     SuggestionStatus,
@@ -24,7 +26,22 @@ function normalizeAcceptedPortion(v: unknown): RecipePortionValue {
     return v === "HALF" ? "HALF" : "FULL";
 }
 
-export class PrismaSuggestionRepository implements SuggestionRepository {
+export class PrismaSuggestionRepository implements SuggestionRepository, AcceptedMealsReader {
+    async listAcceptedByDateRange(householdId: string, from: string, to: string): Promise<AcceptedMeal[]> {
+        const endExclusive = toDate(to);
+        endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+        const items = await prisma.mealSuggestion.findMany({
+            where: {
+                householdId,
+                status: "ACEPTADA",
+                date: { gte: toDate(from), lt: endExclusive },
+            },
+            select: { date: true, slot: true },
+            orderBy: [{ date: "asc" }, { slot: "asc" }],
+        });
+        return items.map(({ date, slot }) => ({ date: toYYYYMMDD(date), slot }));
+    }
+
     async upsertDailySuggestion(
         data: Omit<PersistedSuggestion, "id">
     ): Promise<PersistedSuggestion> {

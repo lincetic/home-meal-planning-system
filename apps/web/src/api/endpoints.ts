@@ -1,4 +1,8 @@
 import { apiFetch } from "./client";
+import {
+    zListAcceptedMealsResponse,
+    type ListAcceptedMealsQuery,
+} from "@tfm/contracts/accepted-meals";
 
 export const DEFAULT_HOUSEHOLD_ID = "550e8400-e29b-41d4-a716-446655440000";
 export type MealSlot = "DESAYUNO" | "COMIDA" | "CENA";
@@ -84,6 +88,12 @@ export function getInventory(householdId: string) {
 }
 
 // ---- Suggestions / Plan
+export async function getAcceptedMeals(query: ListAcceptedMealsQuery, signal?: AbortSignal) {
+    const params = new URLSearchParams(query);
+    const result = await apiFetch<unknown>(`/plan/accepted?${params}`, { method: "GET", signal });
+    return zListAcceptedMealsResponse.parse(result);
+}
+
 export function acceptSuggestion(body: {
     suggestionId: string;
     recipeId?: string;

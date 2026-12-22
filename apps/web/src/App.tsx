@@ -7,8 +7,11 @@ import { Select } from "./ui/Select";
 import { Alert } from "./ui/Alert";
 import { Pill } from "./ui/Pill";
 import { TableShell, Row3Cols } from "./ui/Table";
+import { AcceptedMealsCalendar } from "./components/AcceptedMealsCalendar";
+import { fromCalendarDate, toCalendarDate } from "./components/calendarDate";
+import { useAcceptedMeals } from "./components/useAcceptedMeals";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_HOUSEHOLD_ID,
   acceptSuggestion,
@@ -60,8 +63,17 @@ export default function App() {
   const [expirationDate, setExpirationDate] = useState<string>("");
 
   const [date, setDate] = useState("2026-02-03");
+  const [visibleMonth, setVisibleMonth] = useState(() => fromCalendarDate(date));
+  const latestVisibleMonth = useRef(visibleMonth);
   const [slot, setSlot] = useState<MealSlot>("CENA");
-  const [plan, setPlan] = useState<CookingPlan | null>(null);
+  const [planResult, setPlan] = useState<CookingPlan | null>(null);
+  const planRequest = useRef(0);
+  const sessionRevision = useRef(0);
+  const plan = planResult?.householdId === householdId &&
+    planResult.date === date && planResult.slot === slot ? planResult : null;
+  const { clear: clearMarkers, ...markers } = useAcceptedMeals(
+    authUser && tab === "plan" ? householdId : null, visibleMonth,
+  );
 
   const [selectedRecipeId, setSelectedRecipeId] = useState<string>("");
   const [selectedPortion, setSelectedPortion] = useState<RecipePortion>("FULL");
@@ -71,7 +83,10 @@ export default function App() {
 
   const canSearch = useMemo(() => q.trim().length >= 2, [q]);
 
-  function localLogout(message = "") {
+  const localLogout = useCallback((message = "") => {
+    sessionRevision.current++;
+    planRequest.current++;
+    clearMarkers();
     clearAccessToken();
     setAuthUser(null);
     setPlan(null);
@@ -79,15 +94,16 @@ export default function App() {
     setErr("");
     setAuthErr(message);
     setTab("plan");
-  }
+    setBusy(false);
+  }, [clearMarkers]);
 
   async function logout() {
+    localLogout();
     try {
       await apiLogout();
     } catch {
       // aunque falle backend, cerramos sesión en frontend
     }
-    localLogout();
   }
 
   useEffect(() => {
@@ -96,17 +112,20 @@ export default function App() {
     };
     window.addEventListener("auth:expired", handler);
     return () => window.removeEventListener("auth:expired", handler);
-  }, []);
+  }, [localLogout]);
 
   async function refreshInventory(hhId: string = householdId) {
     if (!hhId) return;
 
+    const session = sessionRevision.current;
     const inv = await getInventory(hhId);
+    if (session !== sessionRevision.current) return;
     setInventory(inv);
 
     const ids = Array.from(new Set(inv.items.map((i) => i.ingredientId)));
     if (ids.length > 0) {
       const res = await getIngredientsByIds(ids);
+      if (session !== sessionRevision.current) return;
       const map: Record<string, string> = {};
       for (const it of res.items) map[it.id] = it.name;
       setIngredientNames((prev) => ({ ...prev, ...map }));
@@ -123,14 +142,16 @@ export default function App() {
         if (!token) return;
 
         const out = await me();
-        setAuthUser(out.user);
 
         const firstHouseholdId = out.households?.[0]?.id;
         if (!firstHouseholdId) {
           throw new Error("No household assigned to this user. Please contact admin or re-register.");
         }
 
+        clearMarkers();
+        sessionRevision.current++;
         setHouseholdId(firstHouseholdId);
+        setAuthUser(out.user);
         await refreshInventory(firstHouseholdId);
       } catch (error: unknown) {
         localLogout(errorMessage(error, "Session expired. Please login again."));
@@ -222,6 +243,8 @@ export default function App() {
   }
 
   async function computePlan() {
+    const request = ++planRequest.current;
+    const session = sessionRevision.current;
     setBusy(true);
     setErr("");
     try {
@@ -232,6 +255,7 @@ export default function App() {
         maxSuggestions: 3,
       });
 
+      if (request !== planRequest.current) return;
       setPlan(out);
       setTab("plan");
 
@@ -239,15 +263,16 @@ export default function App() {
         const ids = Array.from(new Set(out.shoppingList.items.map((i) => i.ingredientId)));
         if (ids.length > 0) {
           const res = await getIngredientsByIds(ids);
+          if (request !== planRequest.current) return;
           const map: Record<string, string> = {};
           for (const it of res.items) map[it.id] = it.name;
           setIngredientNames((prev) => ({ ...prev, ...map }));
         }
       }
     } catch (error: unknown) {
-      setErr(errorMessage(error, "Failed to compute plan"));
+      if (request === planRequest.current) setErr(errorMessage(error, "Failed to compute plan"));
     } finally {
-      setBusy(false);
+      if (session === sessionRevision.current) setBusy(false);
     }
   }
 
@@ -263,30 +288,54 @@ export default function App() {
       return;
     }
 
+    const submitted = plan;
+    const session = sessionRevision.current;
+    const request = planRequest.current;
+    let accepted = false;
     setBusy(true);
     setErr("");
     try {
-      await acceptSuggestion({
-        suggestionId: plan.suggestionId,
+      const decision = await acceptSuggestion({
+        suggestionId: submitted.suggestionId,
         recipeId: chosenId,
         portion: selectedPortion,
       });
 
-      await refreshInventory();
+      if (session !== sessionRevision.current) return;
+      accepted = true;
+      if (toCalendarDate(latestVisibleMonth.current).slice(0, 7) === submitted.date.slice(0, 7)) {
+        markers.refresh();
+      }
+      if (request === planRequest.current) {
+        setPlan({
+          ...submitted,
+          status: decision.status,
+          acceptedRecipeId: decision.acceptedRecipeId,
+          acceptedPortion: decision.acceptedPortion,
+        });
+      }
+
+      await refreshInventory(submitted.householdId);
+      if (session !== sessionRevision.current || request !== planRequest.current) return;
 
       const out = await getPlanToday({
-        householdId,
-        date,
-        slot,
+        householdId: submitted.householdId,
+        date: submitted.date,
+        slot: submitted.slot,
         maxSuggestions: 3,
       });
 
-      setPlan(out);
-      setTab("plan");
+      if (request === planRequest.current) {
+        setPlan(out);
+        setTab("plan");
+      }
     } catch (error: unknown) {
-      setErr(errorMessage(error, "Failed to accept suggestion"));
+      if (session === sessionRevision.current) {
+        const detail = errorMessage(error, "Request failed");
+        setErr(accepted ? `Plan accepted. Could not refresh details: ${detail}` : detail);
+      }
     } finally {
-      setBusy(false);
+      if (session === sessionRevision.current) setBusy(false);
     }
   }
 
@@ -322,7 +371,6 @@ export default function App() {
           : await register({ email: authEmail, password: authPassword, name: authName });
 
       setAccessToken(res.accessToken);
-      setAuthUser(res.user);
 
       const out = await me();
       const firstHouseholdId = out.households?.[0]?.id;
@@ -330,7 +378,10 @@ export default function App() {
         throw new Error("No household assigned to this user. Please contact admin or re-register.");
       }
 
+      clearMarkers();
+      sessionRevision.current++;
       setHouseholdId(firstHouseholdId);
+      setAuthUser(out.user);
       await refreshInventory(firstHouseholdId);
       setTab("plan");
     } catch (error: unknown) {
@@ -459,13 +510,29 @@ export default function App() {
         <Card title="Today’s plan" subtitle="Get recipe suggestions based on what you already have.">
           <div className="grid grid-cols-1 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Date</label>
-              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <AcceptedMealsCalendar date={date} month={visibleMonth} items={markers.items}
+                onMonthChange={(month) => {
+                  latestVisibleMonth.current = month;
+                  setVisibleMonth(month);
+                }} onSelect={(day) => {
+                  if (day !== date) {
+                    planRequest.current++;
+                    setPlan(null);
+                    setDate(day);
+                  }
+                }}
+              />
+              {markers.loading && <p role="status" className="text-sm">Loading accepted meals…</p>}
+              {markers.error && <p role="alert" className="text-sm">Could not load accepted meals: {markers.error}</p>}
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Meal</label>
-              <Select value={slot} onChange={(e) => setSlot(e.target.value as MealSlot)}>
+              <label htmlFor="plan-meal" className="mb-1 block text-xs font-medium text-slate-600">Meal</label>
+              <Select id="plan-meal" value={slot} onChange={(e) => {
+                planRequest.current++;
+                setPlan(null);
+                setSlot(e.target.value as MealSlot);
+              }}>
                 <option value="DESAYUNO">Breakfast</option>
                 <option value="COMIDA">Lunch</option>
                 <option value="CENA">Dinner</option>
