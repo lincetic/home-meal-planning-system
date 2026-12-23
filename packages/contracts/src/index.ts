@@ -12,6 +12,7 @@ export * from "./meal/recipe-portion";
 export * from "./meal/modify-suggestion";
 export * from "./meal/ingredients";
 export * from "./meal/cooking-plan";
+export * from "./meal/accepted-meals";
 export * from "./meal/get-inventory";
 export * from "./meal/get-ingredients-by-ids";
 

@@ -14,6 +14,12 @@ export type PersistedSuggestion = {
     
 };
 
+export type AcceptedMeal = Pick<PersistedSuggestion, "date" | "slot">;
+
+export interface AcceptedMealsReader {
+    listAcceptedByDateRange(householdId: string, from: string, to: string): Promise<AcceptedMeal[]>;
+}
+
 export interface SuggestionRepository {
     upsertDailySuggestion(data: Omit<PersistedSuggestion, "id">): Promise<PersistedSuggestion>;
     getDailySuggestion(householdId: string, date: string, slot: PersistedSuggestion["slot"]): Promise<PersistedSuggestion | null>;

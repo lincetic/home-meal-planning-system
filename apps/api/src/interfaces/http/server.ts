@@ -10,6 +10,8 @@ import {
 } from "@tfm/contracts";
 
 import { requireAuth } from "./auth/auth";
+import { zListAcceptedMealsQuery, zListAcceptedMealsResponse } from "@tfm/contracts";
+import { ListAcceptedMealsUseCase } from "../../application/use-cases/list-accepted-meals/list-accepted-meals.usecase";
 import { assertHouseholdAccess } from "./auth/household-access";
 
 import Fastify from "fastify";
@@ -129,6 +131,7 @@ const generateShoppingListUC = new GenerateShoppingListUseCase(inventoryRepo);
 const generateShoppingListFromRecipesUC = new GenerateShoppingListFromRecipesUseCase(inventoryRepo, recipeRepo);
 
 const suggestionRepo = new PrismaSuggestionRepository();
+const listAcceptedMeals = new ListAcceptedMealsUseCase(suggestionRepo);
 
 const generateAndStoreSuggestionUC = new GenerateAndStoreDailySuggestionUseCase(
     generateSuggestionUC,
@@ -726,6 +729,33 @@ app.post("/ingredients", async (request, reply) => {
     if (!ok.success) return reply.status(500).send({ error: "Invalid response shape" });
 
     return reply.status(201).send(created);
+});
+
+app.get("/plan/accepted", async (request, reply) => {
+    try {
+        const { userId } = requireAuth(request);
+        const query = zListAcceptedMealsQuery.safeParse(request.query);
+        if (!query.success) {
+            return reply.status(400).send({ error: "Invalid query", details: query.error.flatten() });
+        }
+
+        await assertHouseholdAccess(userId, query.data.householdId);
+        const items = await listAcceptedMeals.execute(query.data);
+        const response = zListAcceptedMealsResponse.safeParse({ items });
+        if (!response.success) {
+            return reply.status(500).send({ error: "Invalid response shape" });
+        }
+        return reply.status(200).send(response.data);
+    } catch (error: unknown) {
+        const code = error instanceof Error ? error.message : "";
+        if (code === "AUTH_MISSING" || code === "AUTH_INVALID") {
+            return reply.status(401).send({ error: "Unauthorized" });
+        }
+        if (code === "HOUSEHOLD_FORBIDDEN") {
+            return reply.status(403).send({ error: "Forbidden" });
+        }
+        return reply.status(500).send({ error: "Unexpected error" });
+    }
 });
 
 app.post("/plan/today", async (request, reply) => {

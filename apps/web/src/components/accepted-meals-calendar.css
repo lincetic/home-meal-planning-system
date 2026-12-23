@@ -1,0 +1,30 @@
+.accepted-meals-calendar {
+  --rdp-day-width: auto;
+  --rdp-day-height: 2.75rem;
+  --rdp-day_button-width: 100%;
+  --rdp-day_button-height: 2.75rem;
+  max-width: 22rem;
+}
+
+.accepted-meals-calendar .rdp-months,
+.accepted-meals-calendar .rdp-month {
+  width: 100%;
+}
+
+.accepted-meals-calendar .rdp-month_grid {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.accepted-meals-calendar .rdp-day_button {
+  position: relative;
+}
+
+.calendar-meal-dots {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0.25rem;
+  display: flex;
+  justify-content: center;
+  gap: 0.125rem;
+}
